@@ -1,143 +1,88 @@
-# AMP_mjlab
+# Hunter130 AMP
 
 [中文 README](README_zh.md)
 
-Deployment integration code is in [ccrpRepo/wbc_fsm](https://github.com/ccrpRepo/wbc_fsm), under `MJAmp State`.
+Hunter130 and Hunter130S robot models and AMP reference motions for mjlab and rsl_rl. The shared AMP implementation trains one policy for velocity tracking and fall recovery using a motion discriminator and delayed resets for a subset of environments.
 
-G1 AMP motion control project built on top of mjlab + rsl_rl.
+## Installation
 
-Key features of this repository:
-
-- A single policy learns both locomotion (walk/run) and recovery (fall-and-get-up)
-- AMP discriminator regularizes motion style and priors
-- Training and deployment pipelines are consistent, with direct ONNX policy export support
-
-## Core Idea
-
-Instead of training separate policies for locomotion and recovery and switching between them, this project learns both capabilities in one unified policy.
-
-Implementation highlights:
-
-- Motion data split:
-  - Walk/Run data: `src/assets/motions/g1/amp/WalkandRun`
-  - Recovery data: `src/assets/motions/g1/amp/Recovery`
-- Delayed termination/reset:
-  - A subset of environments does not reset immediately after termination
-  - These environments receive a recovery window and reset states sampled from recovery clips
-- Unified AMP training:
-  - One actor-critic + One AMP discriminator
-  - Velocity tracking, perturbation robustness, and recovery are learned together
-
-This reduces discontinuities caused by policy switching and yields more consistent behavior.
-
-## Requirements
-
-- Linux
-- Python 3.11 (recommended)
-- Working MuJoCo and GPU driver setup
-
-## Quick Start
-
-### 1. Install
+Use Linux and Python 3.11–3.13. Run the following from the repository root in your Python environment.
 
 ```bash
-conda activate mjlab
-cd AMP_mjlab
 python -m pip install -e .
 ```
 
-### 2. Apply mjlab Patch (Optional)
-
-If you do not apply this patch, remove `history_ordering` configuration from the code.
-
-What this patch does:
-
-- It adds an option for how observation history is flattened: by time (`time`) or by term (`term`).
-- Default mjlab behavior supports only `term` ordering.
-
-Patch file:
-
-- `mjlab_patch/mjlab/managers/observation_manager.py`
-
-Example command:
+For AMP environment development, apply the [observation manager patch](mjlab_patch/mjlab/managers/observation_manager.py) to the installed mjlab package. The shared AMP configuration uses the patch to flatten observation history in time order.
 
 ```bash
-cp mjlab_patch/mjlab/managers/observation_manager.py \
-  /home/crp/miniconda3/envs/mjlab/lib/python3.11/site-packages/mjlab/managers/observation_manager.py
+mjlab_dir="$(python -c 'from pathlib import Path; import mjlab; print(Path(mjlab.__file__).parent)')"
+cp mjlab_patch/mjlab/managers/observation_manager.py "$mjlab_dir/managers/observation_manager.py"
 ```
 
-### 3. List Available Tasks
+## Robot models
 
-```bash
-python scripts/list_envs.py --keyword AMP
+Import the configuration factory and action scales from `src.assets.robots`.
+
+| Model | Configuration factory | Action scales |
+| --- | --- | --- |
+| `hunter130_25dof` | `get_hunter130_25dof_robot_cfg()` | `HUNTER130_25DOF_ACTION_SCALE` |
+| `hunter130_29dof` | `get_hunter130_29dof_robot_cfg()` | `HUNTER130_29DOF_ACTION_SCALE` |
+| `hunter130s` | `get_hunter130s_robot_cfg()` | `HUNTER130S_ACTION_SCALE` |
+
+The 25-DoF Hunter130 uses EncosTech's complete stock model. The 29-DoF Hunter130 mounts the Hunter130S forearms at the Hunter130 elbow joints. To check that a model loads in MuJoCo, compile its entity and inspect the actuator count.
+
+```python
+from mjlab.entity import Entity
+from src.assets.robots import get_hunter130_25dof_robot_cfg
+
+robot = Entity(get_hunter130_25dof_robot_cfg())
+model = robot.spec.compile()
+print(model.nu)  # 25
 ```
 
-Main tasks:
+## Reference motions
 
-- `Unitree-G1-AMP-Rough`
-- `Unitree-G1-AMP-Flat`
+Each model includes 18 motion clips at 50 Hz. The `WalkandRun` directory contains 17 locomotion clips with walking, jogging, and turning. The `Recovery` directory contains one fall-and-get-up clip. Each NPZ contains joint positions and velocities and world-frame link poses and velocities in the corresponding model's order.
+
+| Model | Motion directory |
+| --- | --- |
+| `hunter130_25dof` | [`src/assets/motions/hunter130_25dof/amp`](src/assets/motions/hunter130_25dof/amp) |
+| `hunter130_29dof` | [`src/assets/motions/hunter130_29dof/amp`](src/assets/motions/hunter130_29dof/amp) |
+| `hunter130s` | [`src/assets/motions/hunter130s/amp`](src/assets/motions/hunter130s/amp) |
 
 ## Training
 
-```bash
-python scripts/train.py Unitree-G1-AMP-Flat --env.scene.num-envs=4096
-```
+Apply the observation manager patch and run the command for your model and terrain from the repository root. These examples use 256 parallel environments.
 
-Logs are saved by default to:
-
-- `logs/rsl_rl/g1_amp_locomotion/<time_stamp_run>/`
-
-## Training Curve Note (Important)
-
-- Around `2w` iterations (about 20k), the policy often suddenly learns fall-recovery behavior.
-- As a result, multiple metrics in `logs` may show abrupt jumps. This is expected and not necessarily a training failure.
-
-![Training log transition example](logs.png)
-
-## Evaluation and Visualization
-
-Replay with a trained checkpoint:
+### Flat terrain
 
 ```bash
-python scripts/play.py Unitree-G1-AMP-Rough \
-  --checkpoint-file logs/rsl_rl/g1_amp_locomotion/<run_dir>/model_<iter>.pt
+python -m scripts.train Hunter130-25DoF-AMP-Flat --env.scene.num-envs=256
+python -m scripts.train Hunter130-29DoF-AMP-Flat --env.scene.num-envs=256
+python -m scripts.train Hunter130S-AMP-Flat --env.scene.num-envs=256
 ```
 
-Note: ONNX export is enabled by default in both training and play workflows.
-
-## Motion Data Preparation
-
-CSV-to-NPZ conversion script:
+### Rough terrain
 
 ```bash
-python scripts/csv_to_npz.py --help
+python -m scripts.train Hunter130-25DoF-AMP-Rough --env.scene.num-envs=256
+python -m scripts.train Hunter130-29DoF-AMP-Rough --env.scene.num-envs=256
+python -m scripts.train Hunter130S-AMP-Rough --env.scene.num-envs=256
 ```
 
-Recommended data layout:
+Hunter rough terrain uses 0.25 m spacing for the MuJoCo heightfields.
 
-- Raw CSV: `motion_data_csv/amp`
-- Converted NPZ: `src/assets/motions/g1/amp/WalkandRun` and `src/assets/motions/g1/amp/Recovery`
+Logs and checkpoints are saved to `logs/rsl_rl/<robot>_amp_<terrain>/<run>/`. The task selects its model, action scales, and motion directories automatically. [Task registration](src/tasks/amp_loco/config/hunter/__init__.py)
 
-If valid NPZ files exist in these folders, training config loads them automatically.
+| Configuration field | Path |
+| --- | --- |
+| `amp_motion_files` | `src/assets/motions/<robot>/amp` |
+| `init_motion_loader.motion_dir` and `reset_from_motion.motion_dir` | `src/assets/motions/<robot>/amp/WalkandRun` |
+| `init_motion_loader.recovery_dir` | `src/assets/motions/<robot>/amp/Recovery` |
 
-## Repository Structure
-
-- `src/tasks/amp_loco`: AMP locomotion/recovery task implementation
-- `src/tasks/amp_loco/config/g1`: G1 task registration, env configs, RL configs
-- `src/tasks/amp_loco/mdp`: rewards, observations, events, termination logic
-- `scripts/train.py`: training entry point
-- `scripts/play.py`: playback entry point
-- `scripts/csv_to_npz.py`: motion data conversion tool
-- `mjlab_patch`: required local patch for mjlab
-
-## Highlights
-
-- One policy unifies walk/run and recovery skills
-- AMP + velocity objective jointly optimize style and task performance
-- Delayed reset with recovery sampling explicitly improves recovery ability
-- End-to-end pipeline supports ONNX export for deployment
+The shared AMP implementation samples speed commands for velocity tracking and uses the recovery clips to initialize environments with delayed resets. The training and playback entry points accept registered task IDs. [Training entry point](scripts/train.py) · [Playback entry point](scripts/play.py)
 
 ## Acknowledgements
 
-- Thanks to [unitreerobotics/unitree_rl_mjlab](https://github.com/unitreerobotics/unitree_rl_mjlab) for open-sourcing their work and inspiration.
-- Thanks to [Open-X-Humanoid/TienKung-Lab](https://github.com/Open-X-Humanoid/TienKung-Lab); the rsl_rl AMP part in this project references their implementation.
+- Thanks to the authors of [unitree_rl_mjlab](https://github.com/unitreerobotics/unitree_rl_mjlab) for their open-source work.
+- The rsl_rl AMP implementation draws on [TienKung-Lab](https://github.com/Open-X-Humanoid/TienKung-Lab).

@@ -1,5 +1,5 @@
 # python scripts/csv_to_npz.py \
-#   --input-file motion_data_csv/lafan1/fallAndGetUp1_subject1.csv \
+#   --input-file /path/to/fallAndGetUp1_subject1.csv \
 #   --output-name fallAndGetUp1_subject1.npz \
 #   --input-fps 30 \
 #   --output-fps 50 \
@@ -19,8 +19,8 @@
 #   --video-output src/assets/motions/g1/dance1_subject2.mp4
 
 # python scripts/csv_to_npz.py \
-#   --input-dir /home/crp/wbc_mjlab/motion_data_csv/amp \
-#   --output-dir /home/crp/wbc_mjlab/motion_data_npz/amp \
+#   --input-dir /path/to/g1/walk-and-run \
+#   --output-dir motion_data_npz/hunter_amp/g1/amp/WalkandRun \
 #   --input-fps 120 \
 #   --output-fps 50 \
 #   --render True \

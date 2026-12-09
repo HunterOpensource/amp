@@ -1,147 +1,88 @@
-# AMP_mjlab
+# Hunter130 AMP
 
 [English README](README.md)
 
-部署集成代码位于 [ccrpRepo/wbc_fsm](https://github.com/ccrpRepo/wbc_fsm) 项目中的 `MJAmp State`。
+本仓库提供适用于 mjlab 和 rsl_rl 的 Hunter130、Hunter130S 机器人模型和 AMP 参考动作。共用 AMP 实现通过动作判别器和延迟重置机制，让一个策略学习速度跟踪与跌倒恢复。
 
-基于 mjlab + rsl_rl 的 G1 AMP 运动控制项目。
+## 安装
 
-本项目的核心特点是：
-
-- 使用同一个 policy 同时学习 locomotion（走/跑）与 recovery（跌倒恢复）
-- 通过 AMP 判别器约束动作风格与运动先验
-- 在训练与导出链路中保持一致，支持直接导出 ONNX policy
-
-## 核心思路
-
-传统做法常把“走跑策略”和“恢复策略”分开训练并做切换；本项目将两类能力放入一个策略中统一学习。
-
-实现要点：
-
-- 运动数据分组：
-	- Walk/Run 数据目录：`src/assets/motions/g1/amp/WalkandRun`
-	- Recovery 数据目录：`src/assets/motions/g1/amp/Recovery`
-- 延迟重置机制（Delayed Termination）：
-	- 一部分环境在触发终止后不立即 reset，而是给定恢复窗口
-	- 该子集环境优先从 Recovery 片段采样 reset 状态
-- 统一 AMP 训练：
-	- 单一 actor-critic + 单一 AMP discriminator
-	- 在同一训练过程中学习速度跟踪、抗扰动与恢复能力
-
-这样可以减少策略切换带来的状态不连续问题，得到更一致的行为。
-
-## 环境要求
-
-- Linux
-- Python 3.11（建议）
-- 已可用的 MuJoCo / GPU 驱动环境
-
-## 快速开始
-
-### 1. 安装仓库
+使用 Linux 和 Python 3.11–3.13。在已激活的 Python 环境中，从仓库根目录安装。
 
 ```bash
-conda activate mjlab
-cd AMP_mjlab
-python -m pip install -e .
-cd rsl_rl
 python -m pip install -e .
 ```
 
-### 2. 应用 mjlab 补丁（可选）
-
-如果不打这个补丁，则需要在代码中去掉 `history_ordering` 配置。
-
-补丁作用说明：
-
-- 增加了历史观测的展开方式选项，可选择按时间维(`time`)或按观测项(`term`)展开。
-- mjlab 默认仅支持按 `term` 展开。
-
-补丁文件：
-
-- `mjlab_patch/mjlab/managers/observation_manager.py`
-
-示例覆盖命令：
+开发 AMP 环境时，需将[观测管理器补丁](mjlab_patch/mjlab/managers/observation_manager.py)应用到已安装的 mjlab。共用 AMP 配置使用该补丁按时间顺序展开历史观测。
 
 ```bash
-cp mjlab_patch/mjlab/managers/observation_manager.py \
-	/home/crp/miniconda3/envs/mjlab/lib/python3.11/site-packages/mjlab/managers/observation_manager.py
+mjlab_dir="$(python -c 'from pathlib import Path; import mjlab; print(Path(mjlab.__file__).parent)')"
+cp mjlab_patch/mjlab/managers/observation_manager.py "$mjlab_dir/managers/observation_manager.py"
 ```
 
-### 3. 查看可用任务
+## 机器人模型
 
-```bash
-python scripts/list_envs.py --keyword AMP
+可以从 `src.assets.robots` 导入各型号的配置函数和关节动作缩放系数。
+
+| 型号 | 配置函数 | 动作缩放系数 |
+| --- | --- | --- |
+| `hunter130_25dof` | `get_hunter130_25dof_robot_cfg()` | `HUNTER130_25DOF_ACTION_SCALE` |
+| `hunter130_29dof` | `get_hunter130_29dof_robot_cfg()` | `HUNTER130_29DOF_ACTION_SCALE` |
+| `hunter130s` | `get_hunter130s_robot_cfg()` | `HUNTER130S_ACTION_SCALE` |
+
+25 自由度的 Hunter130 采用EncosTech 的完整原厂模型。29 自由度的 Hunter130 在 Hunter130 的左右肘关节处接入 Hunter130S 小臂，两侧各多出腕俯仰和腕偏航两个关节。可用以下代码编译模型并检查执行器数量。
+
+```python
+from mjlab.entity import Entity
+from src.assets.robots import get_hunter130_25dof_robot_cfg
+
+robot = Entity(get_hunter130_25dof_robot_cfg())
+model = robot.spec.compile()
+print(model.nu)  # 25
 ```
 
-主要任务：
+## 参考动作
 
-- `Unitree-G1-AMP-Rough`
-- `Unitree-G1-AMP-Flat`
+每个型号有 18 段 50 Hz 动作。`WalkandRun` 包含走路、慢跑和转向共 17 段，`Recovery` 包含 1 段跌倒后起身动作。NPZ 按对应型号的关节和连杆顺序保存关节位置、速度，以及世界坐标系中的连杆位姿和速度。
+
+| 型号 | 动作目录 |
+| --- | --- |
+| `hunter130_25dof` | [`src/assets/motions/hunter130_25dof/amp`](src/assets/motions/hunter130_25dof/amp) |
+| `hunter130_29dof` | [`src/assets/motions/hunter130_29dof/amp`](src/assets/motions/hunter130_29dof/amp) |
+| `hunter130s` | [`src/assets/motions/hunter130s/amp`](src/assets/motions/hunter130s/amp) |
 
 ## 训练
 
+应用观测管理器补丁后，从仓库根目录运行对应型号和地形的命令。以下示例使用 256 个并行环境。
+
+### 平地
 
 ```bash
-python scripts/train.py Unitree-G1-AMP-Flat --env.scene.num-envs=4096
+python -m scripts.train Hunter130-25DoF-AMP-Flat --env.scene.num-envs=256
+python -m scripts.train Hunter130-29DoF-AMP-Flat --env.scene.num-envs=256
+python -m scripts.train Hunter130S-AMP-Flat --env.scene.num-envs=256
 ```
 
-
-日志默认在：
-
-- `logs/rsl_rl/g1_amp_locomotion/<time_stamp_run>/`
-
-## 训练曲线说明（重要）
-
-- 在约 `2w` 轮（约 20k iterations）附近，策略通常会突然学会“跌倒后恢复”行为。
-- 对应地，`logs` 中多个指标会出现明显突变（阶跃式变化），这是正常现象，不一定是训练异常。
-
-![训练日志突变示例](logs.png)
-
-## 评估与可视化
-
-使用已训练权重回放：
+### 崎岖地形
 
 ```bash
-python scripts/play.py Unitree-G1-AMP-Rough \
-	--checkpoint-file logs/rsl_rl/g1_amp_locomotion/<run_dir>/model_<iter>.pt 
+python -m scripts.train Hunter130-25DoF-AMP-Rough --env.scene.num-envs=256
+python -m scripts.train Hunter130-29DoF-AMP-Rough --env.scene.num-envs=256
+python -m scripts.train Hunter130S-AMP-Rough --env.scene.num-envs=256
 ```
 
-说明：训练与回放阶段都支持 ONNX 导出（默认开启）。
+Hunter 崎岖地形采用 `0.25 m` 的高度场网格间距。
 
-## 运动数据准备
+训练日志和检查点保存在 `logs/rsl_rl/<robot>_amp_<terrain>/<run>/`。任务会自动选择对应的模型、关节动作缩放系数和动作目录。 [任务注册](src/tasks/amp_loco/config/hunter/__init__.py)
 
-仓库提供 CSV 到 NPZ 的转换脚本：
+| 配置项 | 路径 |
+| --- | --- |
+| `amp_motion_files` | `src/assets/motions/<robot>/amp` |
+| `init_motion_loader.motion_dir` 和 `reset_from_motion.motion_dir` | `src/assets/motions/<robot>/amp/WalkandRun` |
+| `init_motion_loader.recovery_dir` | `src/assets/motions/<robot>/amp/Recovery` |
 
-```bash
-python scripts/csv_to_npz.py --help
-```
-
-推荐目录组织：
-
-- 原始 CSV：`motion_data_csv/amp`
-- 转换后 NPZ：`src/assets/motions/g1/amp/WalkandRun` 与 `src/assets/motions/g1/amp/Recovery`
-
-只要上述目录中存在可用 NPZ，训练配置会自动加载。
-
-## 目录说明
-
-- `src/tasks/amp_loco`：AMP locomotion/recovery 任务实现
-- `src/tasks/amp_loco/config/g1`：G1 任务注册、环境与 RL 配置
-- `src/tasks/amp_loco/mdp`：奖励、观测、事件、终止逻辑
-- `scripts/train.py`：训练入口
-- `scripts/play.py`：回放入口
-- `scripts/csv_to_npz.py`：动作数据转换工具
-- `mjlab_patch`：依赖的 mjlab 本地补丁
-
-## 项目亮点总结
-
-- 单一策略统一覆盖走跑与跌倒恢复
-- AMP + 速度任务联合优化，兼顾风格与任务性能
-- 延迟重置与 recovery 采样机制，显式强化恢复能力
-- 训练到部署链路完整，支持 ONNX 导出
+共用 AMP 实现通过速度指令采样训练速度跟踪，并用恢复动作初始化启用延迟重置的环境。训练和回放入口通过已注册的任务 ID 选择配置。 [训练入口](scripts/train.py) · [回放入口](scripts/play.py)
 
 ## 致谢
 
-- 感谢 [unitreerobotics/unitree_rl_mjlab](https://github.com/unitreerobotics/unitree_rl_mjlab) 项目的开源工作与启发。
-- 感谢 [Open-X-Humanoid/TienKung-Lab](https://github.com/Open-X-Humanoid/TienKung-Lab)，本项目在 rsl_rl 的 AMP 部分参考了该实现。
+- 感谢 [unitree_rl_mjlab](https://github.com/unitreerobotics/unitree_rl_mjlab) 的作者分享开源实现。
+- 本仓库的 rsl_rl AMP 实现参考了 [TienKung-Lab](https://github.com/Open-X-Humanoid/TienKung-Lab)。
