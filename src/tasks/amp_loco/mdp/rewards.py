@@ -17,6 +17,8 @@ from mjlab.utils.lab_api.string import (
   resolve_matching_names_values,
 )
 
+from .command import AmpVelocityCommand
+
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
 
@@ -150,6 +152,39 @@ def body_ang_vel_xy_l2(
 
   reward = torch.exp(-ang_vel_xy_error / std**2)
   return _apply_delay_env_reward_scaling(env, reward, mask_delay, delay_env_rew_ratio)
+
+
+def walking_torso_upright(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  command_threshold: float,
+  max_walk_speed: float,
+  std: float,
+  asset_cfg: SceneEntityCfg,
+) -> torch.Tensor:
+  """Reward an upright torso when commanded and actual walking speeds are low."""
+  twist = env.command_manager.get_term(command_name)
+  assert isinstance(twist, AmpVelocityCommand)
+  robot: Entity = env.scene[asset_cfg.name]
+  command = twist.command
+  commanded_speed = torch.linalg.vector_norm(command[:, :2], dim=1)
+  actual_speed = torch.linalg.vector_norm(robot.data.root_link_lin_vel_w[:, :2], dim=1)
+  walking = (
+    (command[:, 0].abs() > command_threshold)
+    & (commanded_speed < max_walk_speed)
+    & (actual_speed < max_walk_speed)
+    & ~twist.is_standing_env
+  )
+
+  torso_quat_w = robot.data.body_link_quat_w[:, asset_cfg.body_ids[0]]
+  gravity_b = quat_apply_inverse(torso_quat_w, robot.data.gravity_vec_w)
+  # Squared distance from upright gravity (0, 0, -1) for a unit vector.
+  tilt_error = 2.0 * (1.0 + gravity_b[:, 2]).clamp_min(0.0)
+  reward = torch.exp(-tilt_error / std**2) * walking
+  return _apply_delay_env_reward_scaling(
+    env, reward, mask_delay=True, delay_env_rew_ratio=0.0
+  )
+
 
 def track_root_height(
   env: ManagerBasedRlEnv,
