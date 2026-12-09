@@ -8,13 +8,17 @@ from tqdm import tqdm
 
 import mjlab.utils.lab_api.math as math_utils
 
+from .symmetry import AXIAL_VECTOR_SIGNS, POLAR_VECTOR_SIGNS, left_right_permutation
+
 
 class AMPLoader:
     def __init__(self, motion_file: str,
                  body_names: Sequence[str],
                  anchor_name: str,
                  all_body_names: Sequence[str],
-                 device: str = "cuda:0"):
+                 device: str = "cuda:0",
+                 *,
+                 mirror_expert: bool = False):
         """Load AMP motion data.
 
         Args:
@@ -22,17 +26,35 @@ class AMPLoader:
             body_names: Names of the target bodies to track.
             anchor_name: Name of the anchor (root) body.
             all_body_names: Ordered list of *all* body names in the model.
-                The index of each name in this list must match the body
-                dimension in the .npz arrays.
+                Used to index legacy clips without body_names metadata.
             device: Torch device.
+            mirror_expert: Include a mirrored copy of each sampled transition.
         """
         assert os.path.exists(motion_file), f"Invalid path: {motion_file}"
 
-        # resolve name -> index
-        all_names_list = list(all_body_names)
-        self._body_indexes = [all_names_list.index(n) for n in body_names]
-        self._anchor_indexes = all_names_list.index(anchor_name)
-        self._num_bodies = len(self._body_indexes)
+        self._num_bodies = len(body_names)
+        self._mirror_indices = None
+        if mirror_expert:
+            body_indices = left_right_permutation(body_names, device)
+            indices = []
+            signs = []
+            offset = 0
+            # Reflect R as S @ R @ S, keeping its first two columns flattened
+            # row by row. S reflects the lateral axis.
+            rotation_signs = (1, -1, -1, 1, 1, -1)
+            for feature_signs in (
+                POLAR_VECTOR_SIGNS,
+                rotation_signs,
+                POLAR_VECTOR_SIGNS,
+                AXIAL_VECTOR_SIGNS,
+            ):
+                width = len(feature_signs)
+                components = torch.arange(width, device=device)
+                indices.append((body_indices[:, None] * width + components).flatten() + offset)
+                signs.append(torch.tensor(feature_signs, device=device).repeat(self._num_bodies))
+                offset += self._num_bodies * width
+            self._mirror_indices = torch.cat(indices)
+            self._mirror_signs = torch.cat(signs)
 
         # 检查是文件还是文件夹
         if os.path.isfile(motion_file):
@@ -69,10 +91,20 @@ class AMPLoader:
             
             if motion_idx == 0:
                 self.fps = data["fps"]
+
+            clip_names = data["body_names"].tolist() if "body_names" in data else list(all_body_names)
+            body_pos_w = data["body_pos_w"]
+            if len(clip_names) != body_pos_w.shape[1]:
+                raise ValueError(f"Body names do not match the body dimension in {motion_path}")
+            try:
+                body_indexes = [clip_names.index(name) for name in body_names]
+                anchor_index = clip_names.index(anchor_name)
+            except ValueError as error:
+                raise ValueError(f"{motion_path}: {error}") from error
             
             _dof_pos = torch.tensor(data["joint_pos"], dtype=torch.float32, device=device)
             _dof_vel = torch.tensor(data["joint_vel"], dtype=torch.float32, device=device)
-            _body_pos_w = torch.tensor(data["body_pos_w"], dtype=torch.float32, device=device)
+            _body_pos_w = torch.tensor(body_pos_w, dtype=torch.float32, device=device)
             _body_quat_w = torch.tensor(data["body_quat_w"], dtype=torch.float32, device=device)
             _body_lin_vel_w = torch.tensor(data["body_lin_vel_w"], dtype=torch.float32, device=device)
             _body_ang_vel_w = torch.tensor(data["body_ang_vel_w"], dtype=torch.float32, device=device)
@@ -89,12 +121,12 @@ class AMPLoader:
             # 处理所有帧
             for frame_idx in tqdm(range(time_step_total), desc=f"Preloading AMP data for {motion_name}"):
                 # 获取当前帧的anchor和body数据
-                tgt_anchor_pos_w = _body_pos_w[frame_idx, self._anchor_indexes, :].squeeze().unsqueeze(0).repeat(self._num_bodies, 1)
-                tgt_anchor_quat_w = _body_quat_w[frame_idx, self._anchor_indexes, :].squeeze().unsqueeze(0).repeat(self._num_bodies, 1)
-                tgt_body_pos_w = _body_pos_w[frame_idx, self._body_indexes, :]
-                tgt_body_quat_w = _body_quat_w[frame_idx, self._body_indexes, :]
-                tgt_body_lin_vel_w = _body_lin_vel_w[frame_idx, self._body_indexes, :]
-                tgt_body_ang_vel_w = _body_ang_vel_w[frame_idx, self._body_indexes, :]
+                tgt_anchor_pos_w = _body_pos_w[frame_idx, anchor_index, :].squeeze().unsqueeze(0).repeat(self._num_bodies, 1)
+                tgt_anchor_quat_w = _body_quat_w[frame_idx, anchor_index, :].squeeze().unsqueeze(0).repeat(self._num_bodies, 1)
+                tgt_body_pos_w = _body_pos_w[frame_idx, body_indexes, :]
+                tgt_body_quat_w = _body_quat_w[frame_idx, body_indexes, :]
+                tgt_body_lin_vel_w = _body_lin_vel_w[frame_idx, body_indexes, :]
+                tgt_body_ang_vel_w = _body_ang_vel_w[frame_idx, body_indexes, :]
 
                 # 计算body相对于anchor的位置和姿态 (局部坐标系)
                 tgt_robot_body_pos_b, tgt_robot_body_quat_b = (
@@ -146,55 +178,29 @@ class AMPLoader:
 
     @property
     def observation_dim(self) -> int:
-        num_bodies = len(self._body_indexes)
-        obs_dim = (3 + 6 + 3 + 3) * num_bodies  # pos, mat[:,:2], lin_vel, ang_vel
+        obs_dim = (3 + 6 + 3 + 3) * self._num_bodies  # pos, mat[:,:2], lin_vel, ang_vel
         return obs_dim
 
     def feed_forward_generator(self, num_mini_batch, mini_batch_size):
+        """Sample adjacent frames, appending one mirror per pair when enabled."""
         num_motions = len(self._body_pos_b_list)
-        
-        for batch_idx in range(num_mini_batch):
-            # 按顺序循环选择motion文件
-            motion_idx = batch_idx % num_motions
-            
-            # 获取当前motion的数据
-            current_body_pos_b = self._body_pos_b_list[motion_idx]
-            current_body_ori_b = self._body_ori_b_list[motion_idx]
-            current_body_lin_vel_b = self._body_lin_vel_b_list[motion_idx]
-            current_body_ang_vel_b = self._body_ang_vel_b_list[motion_idx]
-            current_time_step_total = current_body_pos_b.shape[0]
-            
-            # 从当前motion中随机采样
-            idxs = torch.randint(0, current_time_step_total, (mini_batch_size,), device=current_body_pos_b.device)
-            idxs = torch.clamp(idxs, max=current_time_step_total - 1)
-            
-            batch_body_pos_b = current_body_pos_b[idxs]  # (mini_batch_size, num_bodies, 3)
-            batch_body_ori_b = current_body_ori_b[idxs]  # (mini_batch_size, num_bodies, 6)
-            batch_body_lin_vel_b = current_body_lin_vel_b[idxs]  # (mini_batch_size, num_bodies, 3)
-            batch_body_ang_vel_b = current_body_ang_vel_b[idxs]  # (mini_batch_size, num_bodies, 3)
-            s = torch.cat(
-                [
-                    batch_body_pos_b.reshape(mini_batch_size, -1),
-                    batch_body_ori_b.reshape(mini_batch_size, -1),
-                    batch_body_lin_vel_b.reshape(mini_batch_size, -1),
-                    batch_body_ang_vel_b.reshape(mini_batch_size, -1),
-                ],
-                dim=-1,
-            )  # (mini_batch_size, obs_dim)
 
-            next_idxs = (idxs + 1)
-            next_idxs = torch.clamp(next_idxs, max=current_time_step_total - 1)
-            batch_next_body_pos_b = current_body_pos_b[next_idxs]  # (mini_batch_size, num_bodies, 3)
-            batch_next_body_ori_b = current_body_ori_b[next_idxs]  # (mini_batch_size, num_bodies, 6)
-            batch_next_body_lin_vel_b = current_body_lin_vel_b[next_idxs]  # (mini_batch_size, num_bodies, 3)
-            batch_next_body_ang_vel_b = current_body_ang_vel_b[next_idxs]  # (mini_batch_size, num_bodies, 3)
-            s_next = torch.cat(
-                [
-                    batch_next_body_pos_b.reshape(mini_batch_size, -1),
-                    batch_next_body_ori_b.reshape(mini_batch_size, -1),
-                    batch_next_body_lin_vel_b.reshape(mini_batch_size, -1),
-                    batch_next_body_ang_vel_b.reshape(mini_batch_size, -1),
-                ],
+        for batch_idx in range(num_mini_batch):
+            motion_idx = batch_idx % num_motions
+            features = (
+                self._body_pos_b_list[motion_idx],
+                self._body_ori_b_list[motion_idx],
+                self._body_lin_vel_b_list[motion_idx],
+                self._body_ang_vel_b_list[motion_idx],
+            )
+            num_frames = features[0].shape[0]
+            idxs = torch.randint(0, num_frames, (mini_batch_size,), device=features[0].device)
+            pair_idxs = torch.stack((idxs, (idxs + 1).clamp(max=num_frames - 1)))
+            pairs = torch.cat(
+                [feature[pair_idxs].flatten(start_dim=-2) for feature in features],
                 dim=-1,
-            )  # (mini_batch_size, obs_dim)
-            yield s, s_next
+            )
+            if self._mirror_indices is not None:
+                mirrored = pairs.index_select(-1, self._mirror_indices) * self._mirror_signs
+                pairs = torch.cat((pairs, mirrored), dim=1)
+            yield pairs[0], pairs[1]

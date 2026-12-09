@@ -170,6 +170,7 @@ class AmpOnPolicyRunner:
             anchor_name=train_cfg["amp_anchor_name"],
             all_body_names=all_body_names,
             device=self.device,
+            mirror_expert=True,
         )
         amp_normalizer = Normalizer(amp_data.observation_dim)
         discriminator = Discriminator(
@@ -289,6 +290,11 @@ class AmpOnPolicyRunner:
         amp_obs = extras["observations"]["amp"]
         obs, privileged_obs, amp_obs = obs.to(self.device), privileged_obs.to(self.device), amp_obs.to(self.device)
         self.train_mode()  # switch to train mode (for dropout for example)
+        with torch.inference_mode():
+            obs = self.obs_normalizer(obs)
+            privileged_obs = (
+                self.privileged_obs_normalizer(privileged_obs) if self.privileged_obs_type is not None else obs
+            )
 
         # Book keeping
         ep_infos = []

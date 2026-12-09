@@ -65,6 +65,8 @@ class MotionLoader:
             result.append({
                 "motion_name": motion_name,
                 "fps": data["fps"],
+                "joint_names": data["joint_names"].tolist() if "joint_names" in data else None,
+                "body_names": data["body_names"].tolist() if "body_names" in data else None,
                 "dof_pos": torch.tensor(data["joint_pos"], dtype=torch.float32, device=device),
                 "dof_vel": torch.tensor(data["joint_vel"], dtype=torch.float32, device=device),
                 "body_pos_w": torch.tensor(data["body_pos_w"], dtype=torch.float32, device=device),

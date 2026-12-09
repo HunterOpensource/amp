@@ -6,6 +6,12 @@ import torch
 
 from mjlab.entity import Entity
 from mjlab.managers.scene_entity_config import SceneEntityCfg
+from rsl_rl.utils.symmetry import (
+    AXIAL_VECTOR_SIGNS,
+    POLAR_VECTOR_SIGNS,
+    QUATERNION_SIGNS,
+    joint_mirror,
+)
 
 if TYPE_CHECKING:
     from mjlab.envs import ManagerBasedRlEnv
@@ -22,8 +28,8 @@ class MotionResetManager:
     _instance: MotionResetManager | None = None
 
     def __init__(self) -> None:
-        self.walk_run_frames: dict[str, dict[str, torch.Tensor]] = {}
-        self.recovery_frames: dict[str, dict[str, torch.Tensor]] = {}
+        self.walk_run_frames: dict[tuple[str, str], dict[str, torch.Tensor]] = {}
+        self.recovery_frames: dict[tuple[str, str], dict[str, torch.Tensor]] = {}
 
     @classmethod
     def get(cls) -> MotionResetManager:
@@ -41,7 +47,8 @@ class MotionResetManager:
         motion_dir: str,
         recovery_dir: str | None = None,
     ) -> None:
-        if motion_dir in self.walk_run_frames:
+        key = (motion_dir, str(env.device))
+        if key in self.walk_run_frames:
             return
 
         loader = MotionLoader(
@@ -53,14 +60,21 @@ class MotionResetManager:
             recovery_dir=recovery_dir,
         )
 
-        self.walk_run_frames[motion_dir] = self._concat_frames(loader.motion_data)
-        motion_count = self.walk_run_frames[motion_dir]["root_pos"].shape[0]
+        robot = env.scene["robot"]
+        walk_run = self._concat_frames(loader.motion_data, robot)
+        motion_count = walk_run["root_pos"].shape[0]
         print(f"[MotionResetManager] Loaded {len(loader.motion_data)} clips, {motion_count} frames from {motion_dir}")
 
         if loader.motion_data_recovery:
-            self.recovery_frames[motion_dir] = self._concat_frames(loader.motion_data_recovery)
-            recovery_count = self.recovery_frames[motion_dir]["root_pos"].shape[0]
-            print(f"[MotionResetManager] Loaded {len(loader.motion_data_recovery)} recovery clips, {recovery_count} frames from {recovery_dir}")
+            recovery = self._concat_frames(loader.motion_data_recovery, robot)
+            self.recovery_frames[key] = self._with_mirrored_frames(recovery, robot)
+            recovery_count = recovery["root_pos"].shape[0]
+            print(
+                f"[MotionResetManager] Loaded {recovery_count} recovery frames from {recovery_dir} "
+                f"and added {recovery_count} mirrored frames"
+            )
+
+        self.walk_run_frames[key] = walk_run
 
     # ------------------------------------------------------------------
     # Reset
@@ -89,14 +103,14 @@ class MotionResetManager:
             delay_ids = env_ids[:0]  # empty
             normal_ids = env_ids
 
+        key = (motion_dir, str(env.device))
         # Reset normal envs with walk/run data.
         if len(normal_ids) > 0:
-            self._write_reset_state(env, normal_ids, self.walk_run_frames[motion_dir], asset_cfg)
+            self._write_reset_state(env, normal_ids, self.walk_run_frames[key], asset_cfg)
 
         # Reset delay envs with recovery data (fallback to walk/run if unavailable).
         if len(delay_ids) > 0:
-            recovery = self.recovery_frames.get(motion_dir)
-            frames = recovery if recovery is not None else self.walk_run_frames[motion_dir]
+            frames = self.recovery_frames.get(key, self.walk_run_frames[key])
             self._write_reset_state(env, delay_ids, frames, asset_cfg)
 
     def _get_delay_env_mask(self, env: ManagerBasedRlEnv) -> torch.Tensor | None:
@@ -162,7 +176,7 @@ class MotionResetManager:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _concat_frames(motions: list[dict]) -> dict[str, torch.Tensor]:
+    def _concat_frames(motions: list[dict], robot: Entity) -> dict[str, torch.Tensor]:
         root_pos_list = []
         root_quat_list = []
         root_lin_vel_list = []
@@ -170,12 +184,16 @@ class MotionResetManager:
         joint_pos_list = []
         joint_vel_list = []
         for motion in motions:
-            root_pos_list.append(motion["body_pos_w"][:, 0, :])
-            root_quat_list.append(motion["body_quat_w"][:, 0, :])
-            root_lin_vel_list.append(motion["body_lin_vel_w"][:, 0, :])
-            root_ang_vel_list.append(motion["body_ang_vel_w"][:, 0, :])
-            joint_pos_list.append(motion["dof_pos"])
-            joint_vel_list.append(motion["dof_vel"])
+            body_names = motion.get("body_names")
+            root_index = body_names.index(robot.body_names[0]) if body_names else 0
+            root_pos_list.append(motion["body_pos_w"][:, root_index, :])
+            root_quat_list.append(motion["body_quat_w"][:, root_index, :])
+            root_lin_vel_list.append(motion["body_lin_vel_w"][:, root_index, :])
+            root_ang_vel_list.append(motion["body_ang_vel_w"][:, root_index, :])
+            joint_names = motion.get("joint_names") or robot.joint_names
+            joint_indices = [joint_names.index(name) for name in robot.joint_names]
+            joint_pos_list.append(motion["dof_pos"][:, joint_indices])
+            joint_vel_list.append(motion["dof_vel"][:, joint_indices])
         return {
             "root_pos": torch.cat(root_pos_list, dim=0),
             "root_quat": torch.cat(root_quat_list, dim=0),
@@ -183,6 +201,28 @@ class MotionResetManager:
             "root_ang_vel": torch.cat(root_ang_vel_list, dim=0),
             "joint_pos": torch.cat(joint_pos_list, dim=0),
             "joint_vel": torch.cat(joint_vel_list, dim=0),
+        }
+
+    @staticmethod
+    def _with_mirrored_frames(
+        frames: dict[str, torch.Tensor], robot: Entity
+    ) -> dict[str, torch.Tensor]:
+        indices, joint_signs = joint_mirror(robot, robot.joint_names, frames["joint_pos"].device)
+        root_signs = {
+            "root_pos": POLAR_VECTOR_SIGNS,
+            "root_quat": QUATERNION_SIGNS,
+            "root_lin_vel": POLAR_VECTOR_SIGNS,
+            "root_ang_vel": AXIAL_VECTOR_SIGNS,
+        }
+        mirrored = {
+            name: frames[name] * frames[name].new_tensor(signs)
+            for name, signs in root_signs.items()
+        }
+        for name in ("joint_pos", "joint_vel"):
+            mirrored[name] = frames[name].index_select(-1, indices) * joint_signs
+        return {
+            name: torch.cat((values, mirrored[name]), dim=0)
+            for name, values in frames.items()
         }
 
 
