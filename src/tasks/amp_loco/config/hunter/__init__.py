@@ -56,6 +56,10 @@ for task_prefix, robot_name, factory, scale, feet, body_names in VARIANTS:
     env_cfg = hunter_amp_env_cfg(
       factory(), scale, feet, motion_dir, flat=flat, body_names=body_names
     )
+    if robot_name == "hunter130s":
+      env_cfg.commands["twist"] = replace(
+        env_cfg.commands["twist"], rel_forward_envs=0.10, rel_backward_envs=0.10
+      )
     play_env_cfg = hunter_amp_env_cfg(
       factory(), scale, feet, motion_dir, flat=flat, play=True, body_names=body_names
     )
