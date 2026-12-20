@@ -44,6 +44,8 @@ print(model.nu)  # 25
 
 Each model includes 18 motion clips at 50 Hz. The `WalkandRun` directory contains 17 locomotion clips with walking, jogging, and turning. The `Recovery` directory contains one fall-and-get-up clip. Each NPZ contains joint positions and velocities and world-frame link poses and velocities in the corresponding model's order.
 
+The expert sampler cycles through the clips across PPO updates.
+
 Hunter130S flat and rough training assign 10% each to straight forward, straight backward, standing, lateral-only and in-place turning commands. Mixed commands take the remaining 50%. Straight commands sample uniformly from 0.15 m/s to the current directional speed limit with zero lateral velocity and yaw rate.
 
 | Model | Motion directory |
