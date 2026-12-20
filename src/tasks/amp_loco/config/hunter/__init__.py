@@ -12,11 +12,7 @@ from src.assets.robots import (
   get_hunter130_29dof_robot_cfg,
   get_hunter130s_robot_cfg,
 )
-from src.tasks.amp_loco.config.env_cfgs import (
-  AMP_BODY_NAMES,
-  AMP_MOTIONS_ROOT,
-  CAPSULE_FOOT_GEOMS,
-)
+from src.tasks.amp_loco.config.env_cfgs import AMP_BODY_NAMES, AMP_MOTIONS_ROOT
 from src.tasks.amp_loco.config.rl_cfg import humanoid_amp_ppo_runner_cfg
 from src.tasks.amp_loco.rl import AMPOnPolicyRunner
 
@@ -48,7 +44,7 @@ VARIANTS = (
     "hunter130s",
     get_hunter130s_robot_cfg,
     HUNTER130S_ACTION_SCALE,
-    CAPSULE_FOOT_GEOMS,
+    MESH_FOOT_GEOMS,
     AMP_BODY_NAMES,
   ),
 )

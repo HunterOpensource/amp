@@ -75,7 +75,7 @@
                   <inertial pos="0.02007518 0.00050191 0.00982334" mass="0.51466722" fullinertia="0.00224451 0.00345348 0.00148278 0.00001010 0.00066869 -0.00005416" />
                   <joint name="left_ankle_roll_joint" type="hinge" axis="1 0 0" range="-0.2617994 0.2617994" actuatorfrcrange="-38 38" />
                   <geom name="left_ankle_roll_link_visual" class="visual" type="mesh" mesh="left_ankle_roll_link" pos="0 0 0" />
-                  <geom name="left_foot_collision" class="collision" type="mesh" mesh="left_ankle_roll_link" pos="0 0 0" />
+                  <geom name="left_foot_collision" class="collision" condim="3" priority="1" type="mesh" mesh="left_ankle_roll_link" pos="0 0 0" />
                   <site name="left_foot" pos="0.03400000185 0 -0.03299999982" size="0.01" group="5" />
                 </body>
               </body>
@@ -112,7 +112,7 @@
                   <inertial pos="0.02007518 -0.00050191 0.00982334" mass="0.51466722" fullinertia="0.00224451 0.00345348 0.00148278 -0.00001010 0.00066869 0.00005416" />
                   <joint name="right_ankle_roll_joint" type="hinge" axis="1 0 0" range="-0.2617994 0.2617994" actuatorfrcrange="-38 38" />
                   <geom name="right_ankle_roll_link_visual" class="visual" type="mesh" mesh="right_ankle_roll_link" pos="0 0 0" />
-                  <geom name="right_foot_collision" class="collision" type="mesh" mesh="right_ankle_roll_link" pos="0 0 0" />
+                  <geom name="right_foot_collision" class="collision" condim="3" priority="1" type="mesh" mesh="right_ankle_roll_link" pos="0 0 0" />
                   <site name="right_foot" pos="0.03400000185 0 -0.03299999982" size="0.01" group="5" />
                 </body>
               </body>

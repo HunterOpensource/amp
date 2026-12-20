@@ -14,7 +14,7 @@ from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.utils.spec_config import CollisionCfg
 
 HUNTER130S_XML = Path(__file__).parent / "xmls" / "hunter130s.xml"
-_FOOT_GEOMS = r"^(left|right)_foot[1-7]_collision$"
+_FOOT_GEOMS = r"^(left|right)_foot_collision$"
 
 
 class _MotorParameters(TypedDict):
