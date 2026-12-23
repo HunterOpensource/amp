@@ -5,11 +5,9 @@ from dataclasses import replace
 from mjlab.tasks.registry import register_mjlab_task
 
 from src.assets.robots import (
-  HUNTER130_25DOF_ACTION_SCALE,
-  HUNTER130_29DOF_ACTION_SCALE,
+  HUNTER130_ACTION_SCALE,
   HUNTER130S_ACTION_SCALE,
-  get_hunter130_25dof_robot_cfg,
-  get_hunter130_29dof_robot_cfg,
+  get_hunter130_robot_cfg,
   get_hunter130s_robot_cfg,
 )
 from src.tasks.amp_loco.config.env_cfgs import AMP_BODY_NAMES, AMP_MOTIONS_ROOT
@@ -19,25 +17,17 @@ from src.tasks.amp_loco.rl import AMPOnPolicyRunner
 from .env_cfgs import hunter_amp_env_cfg
 
 MESH_FOOT_GEOMS = ("left_foot_collision", "right_foot_collision")
-HUNTER130_25DOF_BODY_NAMES = tuple(
+HUNTER130_BODY_NAMES = tuple(
   name.replace("_wrist_yaw_link", "_wrist_roll_link") for name in AMP_BODY_NAMES
 )
 VARIANTS = (
   (
-    "Hunter130-25DoF",
-    "hunter130_25dof",
-    get_hunter130_25dof_robot_cfg,
-    HUNTER130_25DOF_ACTION_SCALE,
+    "Hunter130",
+    "hunter130",
+    get_hunter130_robot_cfg,
+    HUNTER130_ACTION_SCALE,
     MESH_FOOT_GEOMS,
-    HUNTER130_25DOF_BODY_NAMES,
-  ),
-  (
-    "Hunter130-29DoF",
-    "hunter130_29dof",
-    get_hunter130_29dof_robot_cfg,
-    HUNTER130_29DOF_ACTION_SCALE,
-    MESH_FOOT_GEOMS,
-    AMP_BODY_NAMES,
+    HUNTER130_BODY_NAMES,
   ),
   (
     "Hunter130S",

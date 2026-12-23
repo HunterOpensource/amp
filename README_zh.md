@@ -25,17 +25,16 @@ cp mjlab_patch/mjlab/managers/observation_manager.py "$mjlab_dir/managers/observ
 
 | 型号 | 配置函数 | 动作缩放系数 |
 | --- | --- | --- |
-| `hunter130_25dof` | `get_hunter130_25dof_robot_cfg()` | `HUNTER130_25DOF_ACTION_SCALE` |
-| `hunter130_29dof` | `get_hunter130_29dof_robot_cfg()` | `HUNTER130_29DOF_ACTION_SCALE` |
+| `hunter130` | `get_hunter130_robot_cfg()` | `HUNTER130_ACTION_SCALE` |
 | `hunter130s` | `get_hunter130s_robot_cfg()` | `HUNTER130S_ACTION_SCALE` |
 
-25 自由度的 Hunter130 采用EncosTech 的完整原厂模型。29 自由度的 Hunter130 在 Hunter130 的左右肘关节处接入 Hunter130S 小臂，两侧各多出腕俯仰和腕偏航两个关节。可用以下代码编译模型并检查执行器数量。
+Hunter130 采用 EncosTech 的完整原厂模型，具有 25 个自由度。可用以下代码编译模型并检查执行器数量。
 
 ```python
 from mjlab.entity import Entity
-from src.assets.robots import get_hunter130_25dof_robot_cfg
+from src.assets.robots import get_hunter130_robot_cfg
 
-robot = Entity(get_hunter130_25dof_robot_cfg())
+robot = Entity(get_hunter130_robot_cfg())
 model = robot.spec.compile()
 print(model.nu)  # 25
 ```
@@ -50,8 +49,7 @@ Hunter130S 平地和崎岖地形训练中，每次重采样将 10% 分给纯前�
 
 | 型号 | 动作目录 |
 | --- | --- |
-| `hunter130_25dof` | [`src/assets/motions/hunter130_25dof/amp`](src/assets/motions/hunter130_25dof/amp) |
-| `hunter130_29dof` | [`src/assets/motions/hunter130_29dof/amp`](src/assets/motions/hunter130_29dof/amp) |
+| `hunter130` | [`src/assets/motions/hunter130/amp`](src/assets/motions/hunter130/amp) |
 | `hunter130s` | [`src/assets/motions/hunter130s/amp`](src/assets/motions/hunter130s/amp) |
 
 ## 训练
@@ -61,16 +59,14 @@ Hunter130S 平地和崎岖地形训练中，每次重采样将 10% 分给纯前�
 ### 平地
 
 ```bash
-python -m scripts.train Hunter130-25DoF-AMP-Flat --env.scene.num-envs=256
-python -m scripts.train Hunter130-29DoF-AMP-Flat --env.scene.num-envs=256
+python -m scripts.train Hunter130-AMP-Flat --env.scene.num-envs=256
 python -m scripts.train Hunter130S-AMP-Flat --env.scene.num-envs=256
 ```
 
 ### 崎岖地形
 
 ```bash
-python -m scripts.train Hunter130-25DoF-AMP-Rough --env.scene.num-envs=256
-python -m scripts.train Hunter130-29DoF-AMP-Rough --env.scene.num-envs=256
+python -m scripts.train Hunter130-AMP-Rough --env.scene.num-envs=256
 python -m scripts.train Hunter130S-AMP-Rough --env.scene.num-envs=256
 ```
 

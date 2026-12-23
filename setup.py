@@ -25,11 +25,7 @@ setup(
     name="wbc_mjlab",
     packages=find_packages(include=["src", "src.*"]),
     package_data={
-        "src.assets.robots": [
-            f"{robot}/{file}"
-            for robot in ("hunter130_25dof", "hunter130_29dof")
-            for file in ROBOT_PACKAGE_DATA
-        ],
+        "src.assets.robots.hunter130": ROBOT_PACKAGE_DATA,
         "src.assets.robots.hunter130s": ROBOT_PACKAGE_DATA,
         "src.assets.robots.unitree_g1": ROBOT_PACKAGE_DATA + [
             "xmls/assets/*.STL",

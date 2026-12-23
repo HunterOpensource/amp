@@ -25,17 +25,16 @@ Import the configuration factory and action scales from `src.assets.robots`.
 
 | Model | Configuration factory | Action scales |
 | --- | --- | --- |
-| `hunter130_25dof` | `get_hunter130_25dof_robot_cfg()` | `HUNTER130_25DOF_ACTION_SCALE` |
-| `hunter130_29dof` | `get_hunter130_29dof_robot_cfg()` | `HUNTER130_29DOF_ACTION_SCALE` |
+| `hunter130` | `get_hunter130_robot_cfg()` | `HUNTER130_ACTION_SCALE` |
 | `hunter130s` | `get_hunter130s_robot_cfg()` | `HUNTER130S_ACTION_SCALE` |
 
-The 25-DoF Hunter130 uses EncosTech's complete stock model. The 29-DoF Hunter130 mounts the Hunter130S forearms at the Hunter130 elbow joints. To check that a model loads in MuJoCo, compile its entity and inspect the actuator count.
+Hunter130 uses EncosTech's complete stock model with 25 degrees of freedom. To check that a model loads in MuJoCo, compile its entity and inspect the actuator count.
 
 ```python
 from mjlab.entity import Entity
-from src.assets.robots import get_hunter130_25dof_robot_cfg
+from src.assets.robots import get_hunter130_robot_cfg
 
-robot = Entity(get_hunter130_25dof_robot_cfg())
+robot = Entity(get_hunter130_robot_cfg())
 model = robot.spec.compile()
 print(model.nu)  # 25
 ```
@@ -50,8 +49,7 @@ Hunter130S flat and rough training assign 10% each to straight forward, straight
 
 | Model | Motion directory |
 | --- | --- |
-| `hunter130_25dof` | [`src/assets/motions/hunter130_25dof/amp`](src/assets/motions/hunter130_25dof/amp) |
-| `hunter130_29dof` | [`src/assets/motions/hunter130_29dof/amp`](src/assets/motions/hunter130_29dof/amp) |
+| `hunter130` | [`src/assets/motions/hunter130/amp`](src/assets/motions/hunter130/amp) |
 | `hunter130s` | [`src/assets/motions/hunter130s/amp`](src/assets/motions/hunter130s/amp) |
 
 ## Training
@@ -61,16 +59,14 @@ Apply the observation manager patch and run the command for your model and terra
 ### Flat terrain
 
 ```bash
-python -m scripts.train Hunter130-25DoF-AMP-Flat --env.scene.num-envs=256
-python -m scripts.train Hunter130-29DoF-AMP-Flat --env.scene.num-envs=256
+python -m scripts.train Hunter130-AMP-Flat --env.scene.num-envs=256
 python -m scripts.train Hunter130S-AMP-Flat --env.scene.num-envs=256
 ```
 
 ### Rough terrain
 
 ```bash
-python -m scripts.train Hunter130-25DoF-AMP-Rough --env.scene.num-envs=256
-python -m scripts.train Hunter130-29DoF-AMP-Rough --env.scene.num-envs=256
+python -m scripts.train Hunter130-AMP-Rough --env.scene.num-envs=256
 python -m scripts.train Hunter130S-AMP-Rough --env.scene.num-envs=256
 ```
 

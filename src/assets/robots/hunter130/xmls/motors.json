@@ -136,22 +136,8 @@
     "stiffness": 19.739208801050342,
     "damping": 1.2566370614,
     "armature": 0.005,
-    "effort": 40.0,
+    "effort": 30.0,
     "action_scale": 0.5066059182406486
-  },
-  "left_wrist_pitch_joint": {
-    "stiffness": 19.739208801050342,
-    "damping": 1.2566370614,
-    "armature": 0.005,
-    "effort": 10.0,
-    "action_scale": 0.12665147956016215
-  },
-  "left_wrist_yaw_joint": {
-    "stiffness": 19.739208801050342,
-    "damping": 1.2566370614,
-    "armature": 0.005,
-    "effort": 10.0,
-    "action_scale": 0.12665147956016215
   },
   "right_shoulder_pitch_joint": {
     "stiffness": 19.739208801050342,
@@ -185,21 +171,7 @@
     "stiffness": 19.739208801050342,
     "damping": 1.2566370614,
     "armature": 0.005,
-    "effort": 40.0,
+    "effort": 30.0,
     "action_scale": 0.5066059182406486
-  },
-  "right_wrist_pitch_joint": {
-    "stiffness": 19.739208801050342,
-    "damping": 1.2566370614,
-    "armature": 0.005,
-    "effort": 10.0,
-    "action_scale": 0.12665147956016215
-  },
-  "right_wrist_yaw_joint": {
-    "stiffness": 19.739208801050342,
-    "damping": 1.2566370614,
-    "armature": 0.005,
-    "effort": 10.0,
-    "action_scale": 0.12665147956016215
   }
 }

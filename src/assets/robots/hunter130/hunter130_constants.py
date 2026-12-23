@@ -1,4 +1,4 @@
-"""Configurations for the 25- and 29-joint versions of Hunter130."""
+"""Configuration for Hunter130."""
 
 import json
 import math
@@ -6,7 +6,6 @@ from copy import deepcopy
 from functools import partial
 from pathlib import Path
 from typing import TypedDict
-from xml.etree import ElementTree as ET
 
 import mujoco
 
@@ -14,9 +13,7 @@ from mjlab.actuator import BuiltinPositionActuatorCfg
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.utils.spec_config import CollisionCfg
 
-_ROBOTS = Path(__file__).resolve().parents[1]
-HUNTER130_29DOF_XML = _ROBOTS / "hunter130_29dof/xmls/hunter130_29dof.xml"
-HUNTER130_25DOF_XML = _ROBOTS / "hunter130_25dof/xmls/hunter130_25dof.xml"
+HUNTER130_XML = Path(__file__).parent / "xmls" / "hunter130.xml"
 _FOOT_GEOMS = r"^(left|right)_foot_collision$"
 
 
@@ -30,8 +27,8 @@ class _MotorParameters(TypedDict):
 
 def _read_motors(path: Path) -> dict[str, _MotorParameters]:
   motors: dict[str, _MotorParameters] = json.loads(path.read_text())
-  if len(motors) != 29:
-    raise ValueError(f"{path} must describe the 29 Hunter130 hinge joints")
+  if len(motors) != 25:
+    raise ValueError(f"{path} must describe the 25 Hunter130 hinge joints")
   for name, motor in motors.items():
     for key in ("stiffness", "damping", "armature", "effort", "action_scale"):
       value = motor[key]
@@ -44,27 +41,9 @@ def _read_motors(path: Path) -> dict[str, _MotorParameters]:
   return motors
 
 
-_MOTORS = _read_motors(HUNTER130_29DOF_XML.with_name("motors.json"))
-HUNTER130_29DOF_ACTION_SCALE = {
+_MOTORS = _read_motors(HUNTER130_XML.with_name("motors.json"))
+HUNTER130_ACTION_SCALE = {
   name: motor["action_scale"] for name, motor in _MOTORS.items()
-}
-
-
-def _get_25dof_motors(
-  motors: dict[str, _MotorParameters],
-) -> dict[str, _MotorParameters]:
-  motors_25dof = {}
-  for joint in ET.parse(HUNTER130_25DOF_XML).findall("./worldbody//joint"):
-    name = joint.attrib["name"]
-    motor = motors[name].copy()
-    motor["effort"] = float(joint.attrib["actuatorfrcrange"].split()[1])
-    motors_25dof[name] = motor
-  return motors_25dof
-
-
-_MOTORS_25DOF = _get_25dof_motors(_MOTORS)
-HUNTER130_25DOF_ACTION_SCALE = {
-  name: motor["action_scale"] for name, motor in _MOTORS_25DOF.items()
 }
 
 HOME_KEYFRAME = EntityCfg.InitialStateCfg(
@@ -130,11 +109,6 @@ def _robot_cfg(
   )
 
 
-def get_hunter130_29dof_robot_cfg() -> EntityCfg:
-  """Return a Hunter130 configuration with all 29 hinge joints."""
-  return _robot_cfg(HUNTER130_29DOF_XML, _MOTORS)
-
-
-def get_hunter130_25dof_robot_cfg() -> EntityCfg:
-  """Return the factory Hunter130 25DoF configuration."""
-  return _robot_cfg(HUNTER130_25DOF_XML, _MOTORS_25DOF)
+def get_hunter130_robot_cfg() -> EntityCfg:
+  """Return the Hunter130 configuration."""
+  return _robot_cfg(HUNTER130_XML, _MOTORS)

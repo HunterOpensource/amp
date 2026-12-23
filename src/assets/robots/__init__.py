@@ -1,8 +1,6 @@
 from .hunter130.hunter130_constants import (
-  HUNTER130_25DOF_ACTION_SCALE as HUNTER130_25DOF_ACTION_SCALE,
-  HUNTER130_29DOF_ACTION_SCALE as HUNTER130_29DOF_ACTION_SCALE,
-  get_hunter130_25dof_robot_cfg as get_hunter130_25dof_robot_cfg,
-  get_hunter130_29dof_robot_cfg as get_hunter130_29dof_robot_cfg,
+  HUNTER130_ACTION_SCALE as HUNTER130_ACTION_SCALE,
+  get_hunter130_robot_cfg as get_hunter130_robot_cfg,
 )
 from .hunter130s.hunter130s_constants import (
   HUNTER130S_29DOF_ACTION_SCALE as HUNTER130S_29DOF_ACTION_SCALE,
