@@ -11,6 +11,8 @@ from mjlab.rl.exporter_utils import (
 )
 from rsl_rl.runners.amp_on_policy_runner import AmpOnPolicyRunner
 
+from .symmetry import AmpPolicyMirror, MirrorObservationNormalization
+
 
 class _OnnxPolicyWrapper(torch.nn.Module):
   """Thin wrapper that exposes ``act_inference`` as ``forward`` for ONNX export.
@@ -64,6 +66,22 @@ def _inline_external_onnx_data(onnx_path: str) -> None:
 
 class AMPOnPolicyRunner(AmpOnPolicyRunner):
   env: RslRlVecEnvWrapper
+
+  def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False):
+    mirror_loss_coeff = self.cfg.get("mirror_loss_coeff", 0.0)
+    if mirror_loss_coeff > 0:
+      mirror = AmpPolicyMirror(self.env.unwrapped, self.device)
+      self.alg.symmetry = {
+        "use_data_augmentation": False,
+        "use_mirror_loss": True,
+        "mirror_loss_coeff": mirror_loss_coeff,
+        "data_augmentation_func": mirror.augment,
+        "_env": self.env,
+      }
+      if self.empirical_normalization:
+        self.obs_normalizer = MirrorObservationNormalization(self.obs_normalizer, mirror)
+
+    super().learn(num_learning_iterations, init_at_random_ep_len)
 
   def _export_policy_to_onnx(self, path: str, filename: str = "policy.onnx"):
     """Export the actor network to ONNX using the local ActorCritic model.
