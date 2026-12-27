@@ -24,13 +24,13 @@ from mjlab.scene import SceneCfg
 from mjlab.sensor import GridPatternCfg, ObjRef, RayCastSensorCfg
 from mjlab.sim import MujocoCfg, SimulationCfg
 from mjlab.tasks.velocity import mdp
-from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
 from mjlab.terrains import TerrainEntityCfg
 from mjlab.terrains.config import ROUGH_TERRAINS_CFG
 from mjlab.utils.noise import UniformNoiseCfg as Unoise
 from mjlab.viewer import ViewerConfig
 
 import src.tasks.amp_loco.mdp as mdp
+from src.tasks.amp_loco.mdp.command import AmpVelocityCommandCfg
 from src.tasks.amp_loco.mdp.terrain import RANDOM_ROUGH_TERRAINS_CFG
 from src.tasks.velocity.mdp.curriculums import terrain_levels_vel, commands_vel
 
@@ -198,21 +198,24 @@ def make_amp_env_cfg() -> ManagerBasedRlEnvCfg:
   # Commands
   ##
 
+  initial_velocity_ranges = AmpVelocityCommandCfg.Ranges(
+    lin_vel_x=(-0.5, 1.0),
+    lin_vel_y=(-0.5, 0.5),
+    ang_vel_z=(-1.5, 1.5),
+    heading=(-math.pi / 2, math.pi / 2),
+  )
   commands: dict[str, CommandTermCfg] = {
-    "twist": UniformVelocityCommandCfg(
+    "twist": AmpVelocityCommandCfg(
       entity_name="robot",
       resampling_time_range=(3.0, 8.0),
-      rel_standing_envs=0.05,
+      rel_standing_envs=0.10,
       rel_heading_envs=0.25,
+      rel_turn_in_place_envs=0.10,
+      rel_sideways_envs=0.10,
       heading_command=True,
       heading_control_stiffness=0.5,
       debug_vis=True,
-      ranges=UniformVelocityCommandCfg.Ranges(
-        lin_vel_x=(-1.5, 3.0),
-        lin_vel_y=(-1.0, 1.0),
-        ang_vel_z=(-3.14 / 2, 3.14 / 2),
-        heading=(-math.pi / 2, math.pi / 2),
-      ),
+      ranges=initial_velocity_ranges,
     )
   }
 
@@ -309,6 +312,17 @@ def make_amp_env_cfg() -> ManagerBasedRlEnvCfg:
                 "delay_env_rew_ratio": 0.0,
                 "anchor_cfg": SceneEntityCfg("robot", body_names=()),},
     ),
+    "walking_torso_upright": RewardTermCfg(
+      func=mdp.walking_torso_upright,
+      weight=0.05,
+      params={
+        "command_name": "twist",
+        "command_threshold": 0.1,
+        "max_walk_speed": 1.0,
+        "std": 0.5,
+        "asset_cfg": SceneEntityCfg("robot", body_names=()),  # Set per-robot.
+      },
+    ),
     "track_root_height": RewardTermCfg(
       func=mdp.track_root_height,
       weight=1.0,
@@ -386,8 +400,18 @@ def make_amp_env_cfg() -> ManagerBasedRlEnvCfg:
       params={
         "command_name": "twist",
         "velocity_stages": [
-          {"step": 0, "lin_vel_x": (-0.5, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-1.0, 1.0)},
-          {"step": 5000 * 24, "lin_vel_x": (-1.0, 2.0), "lin_vel_y": (-1.0, 1.0)},
+          {
+            "step": 0,
+            "lin_vel_x": initial_velocity_ranges.lin_vel_x,
+            "lin_vel_y": initial_velocity_ranges.lin_vel_y,
+            "ang_vel_z": initial_velocity_ranges.ang_vel_z,
+          },
+          {
+            "step": 5000 * 24,
+            "lin_vel_x": (-1.0, 2.0),
+            "lin_vel_y": (-1.0, 1.0),
+            "ang_vel_z": (-3.0, 3.0),
+          },
         ],
       },
     ),
