@@ -248,6 +248,7 @@ class AmpOnPolicyRunner:
         self.tot_timesteps = 0
         self.tot_time = 0
         self.current_learning_iteration = 0
+        self._resume_common_step_counter: int | None = None
         self.git_status_repos = [rsl_rl.__file__]
 
     def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False):  # noqa: C901
@@ -277,6 +278,13 @@ class AmpOnPolicyRunner:
         # check if teacher is loaded
         if self.training_type == "distillation" and not self.alg.policy.loaded_teacher:
             raise ValueError("Teacher model parameters not loaded. Please load a teacher model to distill.")
+
+        if self._resume_common_step_counter is not None:
+            env = getattr(self.env, "unwrapped", self.env)
+            env.common_step_counter = self._resume_common_step_counter
+            # Reset so the curriculum applies before the first resumed rollout.
+            self.env.reset()
+            self._resume_common_step_counter = None
 
         # randomize initial episode lengths (for exploration)
         if init_at_random_ep_len:
@@ -547,6 +555,13 @@ class AmpOnPolicyRunner:
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
+        common_step_counter = self._resume_common_step_counter
+        if common_step_counter is None:
+            env = getattr(self.env, "unwrapped", self.env)
+            common_step_counter = getattr(env, "common_step_counter", None)
+        if common_step_counter is not None:
+            saved_dict["common_step_counter"] = common_step_counter
+
         # -- Save RND model if used
         if self.alg.rnd:
             saved_dict["rnd_state_dict"] = self.alg.rnd.state_dict()
@@ -615,9 +630,16 @@ class AmpOnPolicyRunner:
             # -- RND optimizer if used
             if self.alg.rnd:
                 self.alg.rnd_optimizer.load_state_dict(loaded_dict["rnd_optimizer_state_dict"])
-        # -- load current learning iteration
+        # -- Load training progress and apply the curriculum when learning starts.
+        self._resume_common_step_counter = None
         if resumed_training:
             self.current_learning_iteration = loaded_dict["iter"]
+            env = getattr(self.env, "unwrapped", self.env)
+            if hasattr(env, "common_step_counter"):
+                # Legacy checkpoints store the zero-based index of the completed rollout.
+                self._resume_common_step_counter = loaded_dict.get(
+                    "common_step_counter", (self.current_learning_iteration + 1) * self.num_steps_per_env
+                )
         return loaded_dict["infos"]
 
     def get_inference_policy(self, device=None):
