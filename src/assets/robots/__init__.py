@@ -1,3 +1,7 @@
+from .hunter130.hunter130_constants import (
+  HUNTER130_ACTION_SCALE as HUNTER130_ACTION_SCALE,
+  get_hunter130_robot_cfg as get_hunter130_robot_cfg,
+)
 from .unitree_g1.g1_constants import (
   G1_ACTION_SCALE as G1_ACTION_SCALE,
 )
