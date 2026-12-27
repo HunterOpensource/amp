@@ -78,6 +78,7 @@ class AMPLoader:
         
         # 存储所有motion的数据列表
         self.motion_names = motion_names
+        self._next_motion = 0
         self._body_pos_b_list = []
         self._body_quat_b_list = []
         self._body_ori_b_list = []
@@ -185,8 +186,10 @@ class AMPLoader:
         """Sample adjacent frames, appending one mirror per pair when enabled."""
         num_motions = len(self._body_pos_b_list)
 
-        for batch_idx in range(num_mini_batch):
-            motion_idx = batch_idx % num_motions
+        for _ in range(num_mini_batch):
+            # Continue across PPO updates, even when there are more clips than batches.
+            motion_idx = self._next_motion
+            self._next_motion = (motion_idx + 1) % num_motions
             features = (
                 self._body_pos_b_list[motion_idx],
                 self._body_ori_b_list[motion_idx],
