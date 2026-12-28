@@ -36,6 +36,9 @@ def hunter_amp_env_cfg(
   assert cfg.scene.terrain is not None
   generator = cfg.scene.terrain.terrain_generator
   if generator is not None:
+    # Rough terrain can start with more than 48 mesh contacts. Let Warp size
+    # its contact buffers from the generated terrain and initial contact count.
+    cfg.sim.nconmax = None
     # Keep Hunter's mesh contacts within Warp's per-heightfield collision budget.
     generator.sub_terrains = {
       name: replace(terrain, horizontal_scale=0.25)
